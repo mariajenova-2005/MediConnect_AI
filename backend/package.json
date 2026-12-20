@@ -1,7 +1,7 @@
 {
   "name": "mediconnect-backend",
   "version": "2.0.0",
-  "description": "MediConnect AI+ backend — Express, JSON-file database, JWT, Socket.IO, Groq proxy",
+  "description": "MediConnect AI+ backend \u2014 Express, Supabase Postgres, JWT, Socket.IO, Groq proxy",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -16,6 +16,7 @@
     "groq-sdk": "^0.5.0",
     "jsonwebtoken": "^9.0.2",
     "multer": "^1.4.5-lts.1",
+    "postgres": "^3.4.5",
     "socket.io": "^4.7.5"
   },
   "devDependencies": {

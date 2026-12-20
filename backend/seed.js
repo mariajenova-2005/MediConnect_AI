@@ -1,7 +1,7 @@
-// Sample accounts + doctors (names/hospitals are fictional). Runs automatically on first start,
-// or manually with:  npm run seed
+// Sample accounts + doctors (names/hospitals are fictional). Runs automatically when the
+// tables are empty, or manually with:  npm run seed
 const bcrypt = require('bcryptjs');
-const { data, save, id } = require('./db');
+const { sql, id } = require('./db');
 
 const doctors = [
   ['Dr. Aisha Menon', 'Cardiologist', 12, 700, 4.8, 'MediConnect Heart Centre', true],
@@ -14,31 +14,37 @@ const doctors = [
   ['Dr. Kabir Das', 'Gastroenterologist', 9, 700, 4.5, 'MediConnect Digestive Care', false],
 ];
 
-function addUser(email, fields) {
-  let u = data.users.find((x) => x.email === email);
-  if (!u) {
-    u = { _id: id(), email, allergies: [], medicalHistory: [], createdAt: new Date().toISOString(), ...fields };
-    data.users.push(u);
-  }
-  return u;
+async function addUser(tx, email, name, role, password, doc = {}) {
+  const [found] = await tx`select _id from mediconnect.users where email = ${email}`;
+  if (found) return found._id;
+  const _id = id();
+  await tx`insert into mediconnect.users (_id, email, name, role, password_hash, doc)
+    values (${_id}, ${email}, ${name}, ${role}, ${bcrypt.hashSync(password, 10)}, ${tx.json({ allergies: [], medicalHistory: [], ...doc })})`;
+  return _id;
 }
 
-function seed() {
-  addUser('admin@mediconnect.app', { name: 'Admin', role: 'admin', passwordHash: bcrypt.hashSync('Admin@123', 10) });
-  addUser('patient@mediconnect.app', { name: 'Demo Patient', role: 'patient', age: 29, gender: 'Female', bloodGroup: 'O+', allergies: ['Penicillin'], medicalHistory: ['Asthma (mild)'], phone: '+910000000000', passwordHash: bcrypt.hashSync('Patient@123', 10) });
-  for (const [name, specialty, experienceYears, fee, rating, hospital, isAvailableNow] of doctors) {
-    const email = 'dr.' + name.replace('Dr. ', '').toLowerCase().replace(/\s+/g, '.') + '@mediconnect.app';
-    const u = addUser(email, { name, role: 'doctor', passwordHash: bcrypt.hashSync('Doctor@123', 10) });
-    if (!data.doctors.find((d) => d.user === u._id)) {
-      data.doctors.push({ _id: id(), user: u._id, specialty, experienceYears, fee, rating, hospital, isAvailableNow });
+async function seed() {
+  await sql.begin(async (tx) => {
+    await addUser(tx, 'admin@mediconnect.app', 'Admin', 'admin', 'Admin@123');
+    await addUser(tx, 'patient@mediconnect.app', 'Demo Patient', 'patient', 'Patient@123', {
+      age: 29, gender: 'Female', bloodGroup: 'O+', allergies: ['Penicillin'], medicalHistory: ['Asthma (mild)'], phone: '+910000000000',
+    });
+    for (const [name, specialty, experienceYears, fee, rating, hospital, isAvailableNow] of doctors) {
+      const email = 'dr.' + name.replace('Dr. ', '').toLowerCase().replace(/\s+/g, '.') + '@mediconnect.app';
+      const userId = await addUser(tx, email, name, 'doctor', 'Doctor@123');
+      const [has] = await tx`select _id from mediconnect.doctors where user_id = ${userId}`;
+      if (!has) {
+        await tx`insert into mediconnect.doctors (_id, user_id, specialty, experience_years, fee, rating, hospital, is_available_now)
+          values (${id()}, ${userId}, ${specialty}, ${experienceYears}, ${fee}, ${rating}, ${hospital}, ${isAvailableNow})`;
+      }
     }
-  }
-  save();
+  });
 }
 
-function seedIfEmpty() {
-  if (data.users.length === 0) {
-    seed();
+async function seedIfEmpty() {
+  const [{ n }] = await sql`select count(*)::int as n from mediconnect.users`;
+  if (n === 0) {
+    await seed();
     console.log('First run: sample data created.');
     console.log('  patient@mediconnect.app / Patient@123');
     console.log('  dr.aisha.menon@mediconnect.app / Doctor@123');
@@ -48,6 +54,5 @@ function seedIfEmpty() {
 
 module.exports = { seed, seedIfEmpty };
 if (require.main === module) {
-  seed();
-  console.log('Seeded.');
+  seed().then(() => { console.log('Seeded.'); process.exit(0); }, (e) => { console.error(e); process.exit(1); });
 }

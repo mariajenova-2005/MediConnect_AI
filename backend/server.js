@@ -10,12 +10,13 @@ if (!process.env.JWT_SECRET) {
   console.warn('JWT_SECRET not set — using a temporary one (logins reset when the server restarts).');
 }
 
-const { seedIfEmpty } = require('./seed');
-seedIfEmpty();
+const db = require('./db');
 
 const app = express();
 app.use(cors());
 app.use(express.json());
+// Make sure the tables have their sample data before the first request is served.
+app.use((req, res, next) => db.init().then(() => next(), next));
 
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/doctors', require('./routes/doctorRoutes'));
@@ -25,6 +26,13 @@ app.use('/api/records', require('./routes/recordRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
 
 app.get('/', (req, res) => res.json({ status: 'MediConnect AI+ backend running' }));
+
+// Any error from a route: reply with JSON, and log the real cause.
+app.use((err, req, res, next) => {
+  console.error(err);
+  if (res.headersSent) return next(err);
+  res.status(500).json({ message: 'Server error. Please try again.' });
+});
 
 const server = http.createServer(app);
 
@@ -37,4 +45,6 @@ io.on('connection', (socket) => {
 });
 
 const PORT = process.env.PORT || 5000;
-server.listen(PORT, () => console.log(`MediConnect backend running on http://localhost:${PORT}`));
+// Vercel runs the exported app itself (no listen, and no WebSockets there).
+if (!process.env.VERCEL) server.listen(PORT, () => console.log(`MediConnect backend running on http://localhost:${PORT}`));
+module.exports = app;
